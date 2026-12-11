@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gerrymandering Visualization</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/script.js" defer></script>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Gerrymandering Visualization</h1>
+        <p class="mt-1 text-sm text-slate-600">Redraw 4 districts across 99 Iowa counties to see how boundary lines shift seat outcomes without changing a single vote.</p>
+      </div>
+        <div class="flex flex-wrap items-center gap-2" id="preset-buttons">
+          <button type="button" id="btn-reset" class="rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200">Reset</button>
+        </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <div id="load-error" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      Unable to load <code class="font-mono">data/precincts.json</code>. Serve this folder from a local web server (e.g. <code class="font-mono">python -m http.server</code> or VS Code Live Server).
+    </div>
+
+    <section class="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-2">
+      <div>
+        <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-600">
+          <span>Seats Won (4 Districts)</span>
+          <span class="font-mono"><span id="seat-blue-count" class="text-blue-600">4</span> Blue — <span id="seat-red-count" class="text-red-600">4</span> Red</span>
+        </div>
+        <div class="flex h-3 w-full overflow-hidden rounded-full bg-slate-200">
+          <div id="seat-bar-blue" class="bg-blue-600 transition-all duration-300" style="width: 50%"></div>
+          <div id="seat-bar-red" class="bg-red-600 transition-all duration-300" style="width: 50%"></div>
+        </div>
+      </div>
+      <div>
+        <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-600">
+          <span>Statewide Popular Vote (Fixed)</span>
+          <span class="font-mono"><span id="vote-blue-pct" class="text-blue-600">50.6%</span> Blue — <span id="vote-red-pct" class="text-red-600">49.4%</span> Red</span>
+        </div>
+        <div class="flex h-3 w-full overflow-hidden rounded-full bg-slate-200">
+          <div id="vote-bar-blue" class="bg-blue-500/80" style="width: 50.6%"></div>
+          <div id="vote-bar-red" class="bg-red-500/80" style="width: 49.4%"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-8">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5" id="brush-buttons"></div>
+          <span class="text-xs text-slate-500">Click or drag counties to assign district</span>
+        </div>
+        <div class="map-frame overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+          <svg id="map-svg" class="block h-auto w-full select-none" role="img" aria-label="Redistricting precinct map"></svg>
+        </div>
+      </div>
+
+      <aside class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Inspector</h2>
+
+        <div id="inspector-empty" class="mt-6 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+          Hover over any county on the map to inspect its vote share, population, and district geometry.
+        </div>
+
+        <div id="inspector-content" class="mt-4 hidden space-y-5">
+          <div class="border-b border-slate-100 pb-4">
+            <div class="flex items-baseline justify-between">
+              <h3 id="insp-precinct-name" class="text-base font-semibold text-slate-900"></h3>
+              <span id="insp-precinct-meta" class="font-mono text-xs text-slate-500"></span>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">Population: <span id="insp-precinct-pop" class="font-mono font-medium text-slate-800"></span></p>
+            <div class="mt-3">
+              <div class="mb-1 flex justify-between font-mono text-xs">
+                <span id="insp-precinct-blue" class="text-blue-600"></span>
+                <span id="insp-precinct-red" class="text-red-600"></span>
+              </div>
+              <div class="flex h-2 w-full overflow-hidden rounded-full bg-red-500">
+                <div id="insp-precinct-bar-blue" class="bg-blue-600 transition-all duration-150"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span id="insp-district-badge" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold"></span>
+              <span id="insp-district-winner" class="font-mono text-xs font-semibold"></span>
+            </div>
+
+            <dl class="grid grid-cols-2 gap-3 text-xs">
+              <div class="rounded-lg bg-slate-50 p-2.5">
+                <dt class="text-slate-500">Counties</dt>
+                <dd id="insp-district-count" class="mt-0.5 font-mono text-sm font-semibold text-slate-900"></dd>
+              </div>
+              <div class="rounded-lg bg-slate-50 p-2.5">
+                <dt class="text-slate-500">Population</dt>
+                <dd id="insp-district-pop" class="mt-0.5 font-mono text-sm font-semibold text-slate-900"></dd>
+              </div>
+              <div class="rounded-lg bg-slate-50 p-2.5">
+                <dt class="text-slate-500">Compactness</dt>
+                <dd id="insp-district-pp" class="mt-0.5 font-mono text-sm font-semibold text-slate-900"></dd>
+              </div>
+              <div class="rounded-lg bg-slate-50 p-2.5">
+                <dt class="text-slate-500">Contiguity</dt>
+                <dd id="insp-district-contig" class="mt-0.5 font-mono text-sm font-semibold"></dd>
+              </div>
+            </dl>
+
+            <div class="flex justify-between font-mono text-xs text-slate-600">
+              <span id="insp-district-blue"></span>
+              <span id="insp-district-red"></span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section id="data-geometry" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div class="flex flex-col gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-900">Data &amp; Geometry</h2>
+          <p class="mt-1 text-sm text-slate-600">District vote totals, population balance, contiguity, and compactness (<span class="font-mono text-xs">4&pi;A / P&sup2;</span>, where 1.00 is a circle).</p>
+        </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+          <div class="text-xs font-medium text-slate-500">Average Compactness</div>
+          <div id="avg-compactness" class="mt-1 font-mono text-xl font-semibold text-slate-900">—</div>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+          <div class="text-xs font-medium text-slate-500">Max Population Deviation</div>
+          <div id="pop-deviation" class="mt-1 font-mono text-xl font-semibold text-slate-900">—</div>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+          <div class="text-xs font-medium text-slate-500">Dataset Source</div>
+          <div class="mt-1 text-xs text-slate-700">TO BE ADDED.</div>
+        </div>
+      </div>
+
+      <div class="mt-5 overflow-x-auto">
+        <table class="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500">
+              <th class="py-2.5 pr-4 font-semibold">District</th>
+              <th class="px-3 py-2.5 font-semibold">Counties</th>
+              <th class="px-3 py-2.5 font-semibold">Population</th>
+              <th class="px-3 py-2.5 font-semibold">Blue Share</th>
+              <th class="px-3 py-2.5 font-semibold">Red Share</th>
+              <th class="px-3 py-2.5 font-semibold">Winner</th>
+              <th class="px-3 py-2.5 font-semibold">Margin</th>
+              <th class="px-3 py-2.5 font-semibold">Compactness</th>
+              <th class="py-2.5 pl-3 font-semibold">Contiguous</th>
+            </tr>
+          </thead>
+          <tbody id="geometry-table-body" class="divide-y divide-slate-100 font-mono text-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
